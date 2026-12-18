@@ -85,6 +85,7 @@ aws iam delete-role-policy --role-name cicdFoundationGithubDeployRole --policy-n
 aws iam delete-role --role-name cicdFoundationGithubDeployRole
 aws iam detach-role-policy --role-name cicdFoundationTaskExecutionRole --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
 aws iam delete-role --role-name cicdFoundationTaskExecutionRole
+aws iam delete-open-id-connect-provider --open-id-connect-provider-arn arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com
 ```
 
 ## 9. Troubleshooting
@@ -96,3 +97,17 @@ aws iam delete-role --role-name cicdFoundationTaskExecutionRole
 | App not reachable from home | Your IP changed, so the security group no longer allows it | Authorize the new IP, revoke the old one |
 | Task keeps stopping | Image or log permission problem | `aws ecs describe-tasks ... --query 'tasks[0].stoppedReason'` and check CloudWatch logs |
 | `docker build` cannot find the Dockerfile | Wrong folder | `cd` to `app/` first |
+
+## 10. Jenkins (local comparison pipeline)
+1. Build the image: `docker build -t jenkins-cicd jenkins`
+2. Run it:
+```bash
+MSYS_NO_PATHCONV=1 docker run -d --name jenkins -u root -p 8080:8080 -p 50000:50000 -v jenkins_home:/var/jenkins_home -v /var/run/docker.sock:/var/run/docker.sock jenkins-cicd
+```
+3. Open `http://localhost:8080`, unlock with `docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword`, install the suggested plugins and create an admin user.
+4. Add a credential (Manage Jenkins > Credentials > Global): kind "Username with password", username = your GitHub user, password = a fine-grained token with **Contents: Read-only** on this repository only, ID `github-token`.
+5. Create a Pipeline job: definition "Pipeline script from SCM", Git, this repository URL, the `github-token` credential, branch `*/main`, script path `Jenkinsfile`.
+6. Click **Build Now**. A healthy run ends with `Finished: SUCCESS` after the Checkout, Test and Build image stages.
+7. Stop or remove it: `docker stop jenkins` or `docker rm -f jenkins` (delete the volume with `docker volume rm jenkins_home`). Revoke the GitHub token when finished.
+
+Known limits: the pipeline does not push to ECR or deploy. The mounted Docker socket and root user are only suitable for a personal laptop.
